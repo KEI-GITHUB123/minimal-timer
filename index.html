@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minimal Timer</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Helvetica Neue', Arial, sans-serif;
+      background: #0f0f0f;
+      color: #f0f0f0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 48px;
+    }
+
+    /* ── Tab switcher ── */
+    .tabs {
+      display: flex;
+      gap: 2px;
+      background: #1a1a1a;
+      border-radius: 12px;
+      padding: 4px;
+    }
+    .tab {
+      padding: 10px 32px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: #666;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.2s, color 0.2s;
+    }
+    .tab.active {
+      background: #f0f0f0;
+      color: #0f0f0f;
+    }
+
+    /* ── Display ── */
+    .display {
+      font-size: clamp(64px, 16vw, 120px);
+      font-weight: 200;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+    .display .ms {
+      font-size: 0.45em;
+      opacity: 0.5;
+    }
+
+    /* ── Controls ── */
+    .controls {
+      display: flex;
+      gap: 16px;
+    }
+    .btn {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    .btn:active { transform: scale(0.93); }
+    .btn:disabled { opacity: 0.25; cursor: default; }
+
+    .btn-primary { background: #f0f0f0; color: #0f0f0f; }
+    .btn-secondary { background: #2a2a2a; color: #f0f0f0; }
+    .btn-danger { background: #ff3b30; color: #fff; }
+
+    /* ── Timer input ── */
+    .timer-input {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .time-field {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .time-field label {
+      font-size: 11px;
+      color: #555;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .time-field input {
+      width: 72px;
+      padding: 12px 8px;
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 8px;
+      color: #f0f0f0;
+      font-size: 28px;
+      font-weight: 300;
+      text-align: center;
+      outline: none;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 0.2s;
+    }
+    .time-field input:focus { border-color: #555; }
+    .time-sep {
+      font-size: 32px;
+      font-weight: 200;
+      color: #444;
+      padding-bottom: 8px;
+    }
+
+    /* ── Laps ── */
+    .laps {
+      width: min(360px, 90vw);
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .laps::-webkit-scrollbar { width: 4px; }
+    .laps::-webkit-scrollbar-track { background: transparent; }
+    .laps::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+    .lap-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: #1a1a1a;
+      border-radius: 6px;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .lap-row .lap-num { color: #555; }
+    .lap-row.fastest { color: #30d158; }
+    .lap-row.slowest { color: #ff453a; }
+
+    /* ── Sections (stopwatch vs timer) ── */
+    #stopwatch-section, #timer-section { display: flex; flex-direction: column; align-items: center; gap: 40px; }
+    .hidden { display: none !important; }
+
+    /* ── Timer ring ── */
+    .ring-wrap { position: relative; width: 200px; height: 200px; }
+    .ring-wrap svg { position: absolute; top: 0; left: 0; transform: rotate(-90deg); }
+    .ring-track { fill: none; stroke: #1a1a1a; stroke-width: 6; }
+    .ring-progress { fill: none; stroke: #f0f0f0; stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 0.5s linear, stroke 0.5s; }
+    .ring-display { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 200; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('stopwatch')">Stopwatch</button>
+    <button class="tab" onclick="switchTab('timer')">Timer</button>
+  </div>
+
+  <!-- ════ STOPWATCH ════ -->
+  <div id="stopwatch-section">
+    <div class="display" id="sw-display">00<span class="ms">.00</span></div>
+    <div class="controls">
+      <button class="btn btn-secondary" id="sw-lap-reset" onclick="swLapReset()" disabled>Lap</button>
+      <button class="btn btn-primary" id="sw-start-stop" onclick="swStartStop()">Start</button>
+    </div>
+    <div class="laps" id="sw-laps"></div>
+  </div>
+
+  <!-- ════ TIMER ════ ════ -->
+  <div id="timer-section" class="hidden">
+    <div class="timer-input" id="timer-inputs">
+      <div class="time-field">
+        <label>H</label>
+        <input type="number" id="t-h" min="0" max="23" value="0" placeholder="00" />
+      </div>
+      <span class="time-sep">:</span>
+      <div class="time-field">
+        <label>M</label>
+        <input type="number" id="t-m" min="0" max="59" value="5" placeholder="00" />
+      </div>
+      <span class="time-sep">:</span>
+      <div class="time-field">
+        <label>S</label>
+        <input type="number" id="t-s" min="0" max="59" value="0" placeholder="00" />
+      </div>
+    </div>
+
+    <div class="ring-wrap hidden" id="timer-ring-wrap">
+      <svg viewBox="0 0 200 200" width="200" height="200">
+        <circle class="ring-track" cx="100" cy="100" r="88"/>
+        <circle class="ring-progress" id="ring-progress" cx="100" cy="100" r="88"/>
+      </svg>
+      <div class="ring-display" id="timer-display">00:00</div>
+    </div>
+
+    <div class="controls">
+      <button class="btn btn-secondary" id="t-reset" onclick="timerReset()" disabled>Reset</button>
+      <button class="btn btn-primary" id="t-start" onclick="timerStart()">Start</button>
+    </div>
+  </div>
+
+<script>
+// ═══════════════════════════════ STOPWATCH ═══════════════════════════════
+let swRunning = false, swStart = 0, swElapsed = 0, swRaf = null;
+let lapTimes = [], lapStart = 0;
+
+function swTick() {
+  const now = Date.now();
+  const total = swElapsed + (now - swStart);
+  renderSw(total);
+  swRaf = requestAnimationFrame(swTick);
+}
+
+function renderSw(ms) {
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  const cs = Math.floor((ms % 1000) / 10);
+  const main = h > 0
+    ? `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`
+    : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  document.getElementById('sw-display').innerHTML =
+    `${main}<span class="ms">.${String(cs).padStart(2,'0')}</span>`;
+}
+
+function swStartStop() {
+  const btn = document.getElementById('sw-start-stop');
+  const lapBtn = document.getElementById('sw-lap-reset');
+  if (!swRunning) {
+    swStart = Date.now();
+    swRunning = true;
+    btn.textContent = 'Stop';
+    btn.classList.replace('btn-primary', 'btn-danger');
+    lapBtn.textContent = 'Lap';
+    lapBtn.disabled = false;
+    lapStart = swElapsed;
+    swTick();
+  } else {
+    swElapsed += Date.now() - swStart;
+    cancelAnimationFrame(swRaf);
+    swRunning = false;
+    btn.textContent = 'Start';
+    btn.classList.replace('btn-danger', 'btn-primary');
+    lapBtn.textContent = 'Reset';
+  }
+}
+
+function swLapReset() {
+  if (swRunning) {
+    const now = swElapsed + (Date.now() - swStart);
+    const lapDur = now - lapStart;
+    lapStart = now;
+    lapTimes.push(lapDur);
+    renderLaps();
+  } else {
+    swElapsed = 0; lapTimes = []; lapStart = 0;
+    renderSw(0);
+    document.getElementById('sw-laps').innerHTML = '';
+    document.getElementById('sw-lap-reset').disabled = true;
+    document.getElementById('sw-lap-reset').textContent = 'Lap';
+    document.getElementById('sw-start-stop').textContent = 'Start';
+    document.getElementById('sw-start-stop').classList.replace('btn-danger','btn-primary');
+  }
+}
+
+function renderLaps() {
+  const container = document.getElementById('sw-laps');
+  const min = Math.min(...lapTimes), max = Math.max(...lapTimes);
+  container.innerHTML = [...lapTimes].reverse().map((t, ri) => {
+    const i = lapTimes.length - ri;
+    const cls = lapTimes.length > 1 ? (t === min ? 'fastest' : t === max ? 'slowest' : '') : '';
+    return `<div class="lap-row ${cls}"><span class="lap-num">Lap ${i}</span><span>${fmtLap(t)}</span></div>`;
+  }).join('');
+}
+
+function fmtLap(ms) {
+  const m = Math.floor(ms / 60000), s = Math.floor((ms%60000)/1000), cs = Math.floor((ms%1000)/10);
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${String(cs).padStart(2,'0')}`;
+}
+
+// ═══════════════════════════════ TIMER ═══════════════════════════════
+const CIRC = 2 * Math.PI * 88;
+let tRunning = false, tEnd = 0, tTotal = 0, tRaf = null;
+
+document.getElementById('ring-progress').style.strokeDasharray = CIRC;
+document.getElementById('ring-progress').style.strokeDashoffset = 0;
+
+function timerStart() {
+  const btn = document.getElementById('t-start');
+  const resetBtn = document.getElementById('t-reset');
+  if (!tRunning) {
+    const h = parseInt(document.getElementById('t-h').value)||0;
+    const m = parseInt(document.getElementById('t-m').value)||0;
+    const s = parseInt(document.getElementById('t-s').value)||0;
+    const ms = (h*3600 + m*60 + s) * 1000;
+    if (ms <= 0) return;
+    if (tEnd === 0) { tTotal = ms; tEnd = Date.now() + ms; }
+    tRunning = true;
+    btn.textContent = 'Pause';
+    btn.classList.replace('btn-primary','btn-danger');
+    resetBtn.disabled = false;
+    document.getElementById('timer-inputs').classList.add('hidden');
+    document.getElementById('timer-ring-wrap').classList.remove('hidden');
+    tTick();
+  } else {
+    tEnd = tEnd - Date.now() + Date.now(); // no-op — just pause
+    const remaining = tEnd - Date.now();
+    tEnd = Date.now() + remaining;
+    cancelAnimationFrame(tRaf);
+    tRunning = false;
+    tEnd = Date.now() + (tEnd - Date.now());
+    btn.textContent = 'Resume';
+    btn.classList.replace('btn-danger','btn-primary');
+  }
+}
+
+// Simpler pause: store remaining on pause
+let tRemaining = 0;
+function timerStart2() {} // replaced below
+
+(function() {
+  const btn = () => document.getElementById('t-start');
+  const resetBtn = () => document.getElementById('t-reset');
+
+  window.timerStart = function() {
+    if (!tRunning) {
+      if (tEnd === 0) {
+        const h = parseInt(document.getElementById('t-h').value)||0;
+        const m = parseInt(document.getElementById('t-m').value)||0;
+        const s = parseInt(document.getElementById('t-s').value)||0;
+        tTotal = (h*3600 + m*60 + s) * 1000;
+        if (tTotal <= 0) return;
+        tEnd = Date.now() + tTotal;
+      } else {
+        tEnd = Date.now() + tRemaining;
+      }
+      tRunning = true;
+      btn().textContent = 'Pause';
+      btn().classList.replace('btn-primary','btn-danger');
+      resetBtn().disabled = false;
+      document.getElementById('timer-inputs').classList.add('hidden');
+      document.getElementById('timer-ring-wrap').classList.remove('hidden');
+      tTick();
+    } else {
+      tRemaining = tEnd - Date.now();
+      cancelAnimationFrame(tRaf);
+      tRunning = false;
+      btn().textContent = 'Resume';
+      btn().classList.replace('btn-danger','btn-primary');
+    }
+  };
+
+  window.timerReset = function() {
+    cancelAnimationFrame(tRaf);
+    tRunning = false; tEnd = 0; tTotal = 0; tRemaining = 0;
+    btn().textContent = 'Start';
+    btn().classList.replace('btn-danger','btn-primary');
+    resetBtn().disabled = true;
+    document.getElementById('timer-inputs').classList.remove('hidden');
+    document.getElementById('timer-ring-wrap').classList.add('hidden');
+    document.getElementById('ring-progress').style.strokeDashoffset = 0;
+    document.getElementById('ring-progress').style.stroke = '#f0f0f0';
+  };
+})();
+
+function tTick() {
+  const rem = Math.max(0, tEnd - Date.now());
+  const h = Math.floor(rem / 3600000);
+  const m = Math.floor((rem % 3600000) / 60000);
+  const s = Math.ceil((rem % 60000) / 1000);
+  const label = h > 0
+    ? `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s > 59 ? 59 : s).padStart(2,'0')}`
+    : `${String(m).padStart(2,'0')}:${String(s > 59 ? 59 : s).padStart(2,'0')}`;
+  document.getElementById('timer-display').textContent = label;
+
+  const frac = tTotal > 0 ? rem / tTotal : 0;
+  document.getElementById('ring-progress').style.strokeDashoffset = CIRC * (1 - frac);
+  const r = Math.round(255 * (1-frac)), g = Math.round(255 * frac);
+  document.getElementById('ring-progress').style.stroke =
+    frac > 0.3 ? '#f0f0f0' : frac > 0.1 ? '#ff9f0a' : '#ff453a';
+
+  if (rem <= 0) {
+    document.getElementById('timer-display').textContent = '00:00';
+    document.getElementById('ring-progress').style.strokeDashoffset = CIRC;
+    timerDone(); return;
+  }
+  tRaf = requestAnimationFrame(tTick);
+}
+
+function timerDone() {
+  tRunning = false;
+  const btn = document.getElementById('t-start');
+  btn.textContent = 'Start';
+  btn.classList.replace('btn-danger','btn-primary');
+  // simple beep via AudioContext
+  try {
+    const ctx = new AudioContext();
+    [0, 0.2, 0.4].forEach(offset => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.3, ctx.currentTime + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.15);
+      osc.start(ctx.currentTime + offset);
+      osc.stop(ctx.currentTime + offset + 0.15);
+    });
+  } catch(e) {}
+  tEnd = 0; tTotal = 0; tRemaining = 0;
+}
+
+// ═══════════════════════════════ TAB SWITCH ═══════════════════════════════
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', (i===0) === (tab==='stopwatch')));
+  document.getElementById('stopwatch-section').classList.toggle('hidden', tab !== 'stopwatch');
+  document.getElementById('timer-section').classList.toggle('hidden', tab !== 'timer');
+}
+</script>
+</body>
+</html>
